@@ -100506,7 +100506,6 @@ const client_s3_1 = __nccwpck_require__(3711);
 const { getSignedUrl } = __nccwpck_require__(8505);
 const fs_1 = __nccwpck_require__(9896);
 const crypto = __importStar(__nccwpck_require__(6982));
-const path = __importStar(__nccwpck_require__(6928));
 const core = __importStar(__nccwpck_require__(7484));
 const utils = __importStar(__nccwpck_require__(8299));
 const lib_storage_1 = __nccwpck_require__(2358);
@@ -100532,46 +100531,9 @@ const uploadPartSize = Number(process.env.UPLOAD_PART_SIZE || "32") * 1024 * 102
 const downloadQueueSize = Number(process.env.DOWNLOAD_QUEUE_SIZE || "8");
 const downloadPartSize = Number(process.env.DOWNLOAD_PART_SIZE || "16") * 1024 * 1024;
 const s3Client = new client_s3_1.S3Client({ region, forcePathStyle, endpoint });
-/**
- * Normalizes paths to workspace-relative for consistent hashing across container and host environments.
- * This ensures that the same relative path hashes to the same value regardless of whether
- * GITHUB_WORKSPACE resolves to different absolute paths in different execution contexts.
- */
-function normalizePathsForHash(paths) {
-    const workspace = process.env.GITHUB_WORKSPACE || "";
-    if (!workspace) {
-        console.log(`[normalizePathsForHash] GITHUB_WORKSPACE not set, returning paths as-is`);
-        return paths;
-    }
-    console.log(`[normalizePathsForHash] GITHUB_WORKSPACE: ${workspace}`);
-    console.log(`[normalizePathsForHash] Input paths: ${JSON.stringify(paths)}`);
-    const normalized = paths.map(p => {
-        // If absolute, make it relative to workspace
-        if (path.isAbsolute(p)) {
-            // Check if path is inside workspace
-            const relative = path.relative(workspace, p);
-            // If relative path doesn't start with '..' and is not absolute, it's inside workspace
-            if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
-                // Path is inside workspace, use relative form for consistent hashing
-                console.log(`[normalizePathsForHash] Normalized absolute path "${p}" to relative "${relative}"`);
-                return relative;
-            }
-            // Path is outside workspace, keep absolute (but this is rare)
-            console.log(`[normalizePathsForHash] Path "${p}" is outside workspace, keeping absolute`);
-            return p;
-        }
-        // Already relative, use as-is
-        console.log(`[normalizePathsForHash] Path "${p}" is already relative, using as-is`);
-        return p;
-    });
-    console.log(`[normalizePathsForHash] Normalized paths: ${JSON.stringify(normalized)}`);
-    return normalized;
-}
 function getCacheVersion(paths, compressionMethod, enableCrossOsArchive = false) {
-    // Normalize paths to workspace-relative for consistent hashing across container/host
-    const normalizedPaths = normalizePathsForHash(paths);
     // don't pass changes upstream
-    const components = normalizedPaths.slice();
+    const components = paths.slice();
     // Add compression method to cache version to restore
     // compressed cache as per compression method
     if (compressionMethod) {
@@ -100594,7 +100556,11 @@ function getCacheVersion(paths, compressionMethod, enableCrossOsArchive = false)
 }
 exports.getCacheVersion = getCacheVersion;
 function getS3Prefix(paths, { compressionMethod, enableCrossOsArchive }) {
-    const repository = process.env.GITHUB_REPOSITORY;
+    // Allow override via CACHE_REPOSITORY env var for cases where repository context
+    // needs to be explicitly set (e.g., in reusable workflows if GITHUB_REPOSITORY
+    // doesn't reflect the calling repository as expected).
+    const repository = process.env.CACHE_REPOSITORY || process.env.GITHUB_REPOSITORY || "";
+    console.log(`[getS3Prefix] Using repository: ${repository} (CACHE_REPOSITORY=${process.env.CACHE_REPOSITORY || 'not set'}, GITHUB_REPOSITORY=${process.env.GITHUB_REPOSITORY || 'not set'})`);
     const version = getCacheVersion(paths, compressionMethod, enableCrossOsArchive);
     return ["cache", repository, version].join("/");
 }

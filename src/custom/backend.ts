@@ -6,7 +6,6 @@ import {
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 import { createReadStream } from "fs";
 import * as crypto from "crypto";
-import * as path from "path";
 import {
     DownloadOptions,
     getDownloadOptions
@@ -54,56 +53,13 @@ const downloadPartSize =
 
 const s3Client = new S3Client({ region, forcePathStyle, endpoint });
 
-/**
- * Normalizes paths to workspace-relative for consistent hashing across container and host environments.
- * This ensures that the same relative path hashes to the same value regardless of whether
- * GITHUB_WORKSPACE resolves to different absolute paths in different execution contexts.
- */
-function normalizePathsForHash(paths: string[]): string[] {
-    const workspace = process.env.GITHUB_WORKSPACE || "";
-    
-    if (!workspace) {
-        console.log(`[normalizePathsForHash] GITHUB_WORKSPACE not set, returning paths as-is`);
-        return paths;
-    }
-    
-    console.log(`[normalizePathsForHash] GITHUB_WORKSPACE: ${workspace}`);
-    console.log(`[normalizePathsForHash] Input paths: ${JSON.stringify(paths)}`);
-    
-    const normalized = paths.map(p => {
-        // If absolute, make it relative to workspace
-        if (path.isAbsolute(p)) {
-            // Check if path is inside workspace
-            const relative = path.relative(workspace, p);
-            // If relative path doesn't start with '..' and is not absolute, it's inside workspace
-            if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
-                // Path is inside workspace, use relative form for consistent hashing
-                console.log(`[normalizePathsForHash] Normalized absolute path "${p}" to relative "${relative}"`);
-                return relative;
-            }
-            // Path is outside workspace, keep absolute (but this is rare)
-            console.log(`[normalizePathsForHash] Path "${p}" is outside workspace, keeping absolute`);
-            return p;
-        }
-        // Already relative, use as-is
-        console.log(`[normalizePathsForHash] Path "${p}" is already relative, using as-is`);
-        return p;
-    });
-    
-    console.log(`[normalizePathsForHash] Normalized paths: ${JSON.stringify(normalized)}`);
-    return normalized;
-}
-
 export function getCacheVersion(
     paths: string[],
     compressionMethod?: CompressionMethod,
     enableCrossOsArchive = false
 ): string {
-    // Normalize paths to workspace-relative for consistent hashing across container/host
-    const normalizedPaths = normalizePathsForHash(paths);
-    
     // don't pass changes upstream
-    const components = normalizedPaths.slice();
+    const components = paths.slice();
 
     // Add compression method to cache version to restore
     // compressed cache as per compression method
@@ -135,7 +91,11 @@ function getS3Prefix(
     paths: string[],
     { compressionMethod, enableCrossOsArchive }
 ): string {
-    const repository = process.env.GITHUB_REPOSITORY;
+    // Allow override via CACHE_REPOSITORY env var for cases where repository context
+    // needs to be explicitly set (e.g., in reusable workflows if GITHUB_REPOSITORY
+    // doesn't reflect the calling repository as expected).
+    const repository = process.env.CACHE_REPOSITORY || process.env.GITHUB_REPOSITORY || "";
+    console.log(`[getS3Prefix] Using repository: ${repository} (CACHE_REPOSITORY=${process.env.CACHE_REPOSITORY || 'not set'}, GITHUB_REPOSITORY=${process.env.GITHUB_REPOSITORY || 'not set'})`);
     const version = getCacheVersion(
         paths,
         compressionMethod,
