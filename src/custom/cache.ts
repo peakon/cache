@@ -101,14 +101,39 @@ export async function restoreCache(
         checkKey(key);
     }
 
-    const compressionMethod = await utils.getCompressionMethod();
+    const CompressionMethod = await import("@actions/cache/lib/internal/constants").then(m => m.CompressionMethod);
+    // TESTING: Force gzip to test compression method mismatch theory
+    const detectedCompressionMethod = CompressionMethod.Gzip;
+    console.log(`[restoreCache] TESTING: Forced compression method to gzip (detected would be: ${await utils.getCompressionMethod()})`);
     let archivePath = "";
     try {
-        // path are needed to compute version
-        const cacheEntry = await cacheHttpClient.getCacheEntry(keys, paths, {
-            compressionMethod,
+        // Try to find cache with current compression method first
+        let cacheEntry = await cacheHttpClient.getCacheEntry(keys, paths, {
+            compressionMethod: detectedCompressionMethod,
             enableCrossOsArchive
         });
+        
+        // Track which compression method was used to find the cache
+        let actualCompressionMethod = detectedCompressionMethod;
+        
+        // TESTING: Skip trying alternative compression methods when forcing gzip
+        // if (!cacheEntry?.archiveLocation) {
+        //     const CompressionMethod = await import("@actions/cache/lib/internal/constants").then(m => m.CompressionMethod);
+        //     const alternativeMethod = detectedCompressionMethod === CompressionMethod.Gzip 
+        //         ? CompressionMethod.ZstdWithoutLong 
+        //         : CompressionMethod.Gzip;
+        //     console.log(`[restoreCache] Cache not found with ${detectedCompressionMethod}, trying ${alternativeMethod}`);
+        //     const altCacheEntry = await cacheHttpClient.getCacheEntry(keys, paths, {
+        //         compressionMethod: alternativeMethod,
+        //         enableCrossOsArchive
+        //     });
+        //     if (altCacheEntry?.archiveLocation) {
+        //         cacheEntry = altCacheEntry;
+        //         actualCompressionMethod = alternativeMethod;
+        //         console.log(`[restoreCache] Cache found with ${alternativeMethod}`);
+        //     }
+        // }
+        
         if (!cacheEntry?.archiveLocation) {
             // Cache not found
             return undefined;
@@ -121,7 +146,7 @@ export async function restoreCache(
 
         archivePath = path.join(
             await utils.createTempDirectory(),
-            utils.getCacheFileName(compressionMethod)
+            utils.getCacheFileName(actualCompressionMethod)
         );
         core.debug(`Archive Path: ${archivePath}`);
 
@@ -133,7 +158,7 @@ export async function restoreCache(
         );
 
         if (core.isDebug()) {
-            await listTar(archivePath, compressionMethod);
+            await listTar(archivePath, actualCompressionMethod);
         }
 
         const archiveFileSize = utils.getArchiveFileSizeInBytes(archivePath);
@@ -150,7 +175,7 @@ export async function restoreCache(
             );
         }
 
-        await extractTar(archivePath, compressionMethod);
+        await extractTar(archivePath, actualCompressionMethod);
         core.info("Cache restored successfully");
 
         return cacheEntry.cacheKey;
@@ -197,7 +222,10 @@ export async function saveCache(
     checkPaths(paths);
     checkKey(key);
 
-    const compressionMethod = await utils.getCompressionMethod();
+    const CompressionMethod = await import("@actions/cache/lib/internal/constants").then(m => m.CompressionMethod);
+    // TESTING: Force gzip to test compression method mismatch theory
+    const compressionMethod = CompressionMethod.Gzip;
+    console.log(`[saveCache] TESTING: Forced compression method to gzip (detected would be: ${await utils.getCompressionMethod()})`);
     let cacheId = -1;
 
     const cachePaths = await utils.resolvePaths(paths);

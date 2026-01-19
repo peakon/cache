@@ -100836,14 +100836,36 @@ function restoreCache(paths, primaryKey, restoreKeys, options, enableCrossOsArch
         for (const key of keys) {
             checkKey(key);
         }
-        const compressionMethod = yield utils.getCompressionMethod();
+        const CompressionMethod = yield Promise.resolve().then(() => __importStar(__nccwpck_require__(8287))).then(m => m.CompressionMethod);
+        // TESTING: Force gzip to test compression method mismatch theory
+        const detectedCompressionMethod = CompressionMethod.Gzip;
+        console.log(`[restoreCache] TESTING: Forced compression method to gzip (detected would be: ${yield utils.getCompressionMethod()})`);
         let archivePath = "";
         try {
-            // path are needed to compute version
-            const cacheEntry = yield cacheHttpClient.getCacheEntry(keys, paths, {
-                compressionMethod,
+            // Try to find cache with current compression method first
+            let cacheEntry = yield cacheHttpClient.getCacheEntry(keys, paths, {
+                compressionMethod: detectedCompressionMethod,
                 enableCrossOsArchive
             });
+            // Track which compression method was used to find the cache
+            let actualCompressionMethod = detectedCompressionMethod;
+            // TESTING: Skip trying alternative compression methods when forcing gzip
+            // if (!cacheEntry?.archiveLocation) {
+            //     const CompressionMethod = await import("@actions/cache/lib/internal/constants").then(m => m.CompressionMethod);
+            //     const alternativeMethod = detectedCompressionMethod === CompressionMethod.Gzip 
+            //         ? CompressionMethod.ZstdWithoutLong 
+            //         : CompressionMethod.Gzip;
+            //     console.log(`[restoreCache] Cache not found with ${detectedCompressionMethod}, trying ${alternativeMethod}`);
+            //     const altCacheEntry = await cacheHttpClient.getCacheEntry(keys, paths, {
+            //         compressionMethod: alternativeMethod,
+            //         enableCrossOsArchive
+            //     });
+            //     if (altCacheEntry?.archiveLocation) {
+            //         cacheEntry = altCacheEntry;
+            //         actualCompressionMethod = alternativeMethod;
+            //         console.log(`[restoreCache] Cache found with ${alternativeMethod}`);
+            //     }
+            // }
             if (!(cacheEntry === null || cacheEntry === void 0 ? void 0 : cacheEntry.archiveLocation)) {
                 // Cache not found
                 return undefined;
@@ -100852,12 +100874,12 @@ function restoreCache(paths, primaryKey, restoreKeys, options, enableCrossOsArch
                 core.info("Lookup only - skipping download");
                 return cacheEntry.cacheKey;
             }
-            archivePath = path.join(yield utils.createTempDirectory(), utils.getCacheFileName(compressionMethod));
+            archivePath = path.join(yield utils.createTempDirectory(), utils.getCacheFileName(actualCompressionMethod));
             core.debug(`Archive Path: ${archivePath}`);
             // Download the cache from the cache entry
             yield cacheHttpClient.downloadCache(cacheEntry.archiveLocation, archivePath, options);
             if (core.isDebug()) {
-                yield (0, tar_1.listTar)(archivePath, compressionMethod);
+                yield (0, tar_1.listTar)(archivePath, actualCompressionMethod);
             }
             const archiveFileSize = utils.getArchiveFileSizeInBytes(archivePath);
             core.info(`Cache Size: ~${Math.round(archiveFileSize / (1024 * 1024))} MB (${archiveFileSize} B)`);
@@ -100865,7 +100887,7 @@ function restoreCache(paths, primaryKey, restoreKeys, options, enableCrossOsArch
             if (archiveFileSize === 0) {
                 throw new DownloadValidationError("Downloaded cache archive is empty (0 bytes). This may indicate a failed download or corrupted cache.");
             }
-            yield (0, tar_1.extractTar)(archivePath, compressionMethod);
+            yield (0, tar_1.extractTar)(archivePath, actualCompressionMethod);
             core.info("Cache restored successfully");
             return cacheEntry.cacheKey;
         }
@@ -100909,7 +100931,10 @@ function saveCache(paths, key, options, enableCrossOsArchive = false) {
     return __awaiter(this, void 0, void 0, function* () {
         checkPaths(paths);
         checkKey(key);
-        const compressionMethod = yield utils.getCompressionMethod();
+        const CompressionMethod = yield Promise.resolve().then(() => __importStar(__nccwpck_require__(8287))).then(m => m.CompressionMethod);
+        // TESTING: Force gzip to test compression method mismatch theory
+        const compressionMethod = CompressionMethod.Gzip;
+        console.log(`[saveCache] TESTING: Forced compression method to gzip (detected would be: ${yield utils.getCompressionMethod()})`);
         let cacheId = -1;
         const cachePaths = yield utils.resolvePaths(paths);
         core.debug("Cache Paths:");
