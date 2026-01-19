@@ -100540,11 +100540,11 @@ const s3Client = new client_s3_1.S3Client({ region, forcePathStyle, endpoint });
 function normalizePathsForHash(paths) {
     const workspace = process.env.GITHUB_WORKSPACE || "";
     if (!workspace) {
-        core.debug(`[normalizePathsForHash] GITHUB_WORKSPACE not set, returning paths as-is`);
+        console.log(`[normalizePathsForHash] GITHUB_WORKSPACE not set, returning paths as-is`);
         return paths;
     }
-    core.debug(`[normalizePathsForHash] GITHUB_WORKSPACE: ${workspace}`);
-    core.debug(`[normalizePathsForHash] Input paths: ${JSON.stringify(paths)}`);
+    console.log(`[normalizePathsForHash] GITHUB_WORKSPACE: ${workspace}`);
+    console.log(`[normalizePathsForHash] Input paths: ${JSON.stringify(paths)}`);
     const normalized = paths.map(p => {
         // If absolute, make it relative to workspace
         if (path.isAbsolute(p)) {
@@ -100553,18 +100553,18 @@ function normalizePathsForHash(paths) {
             // If relative path doesn't start with '..' and is not absolute, it's inside workspace
             if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
                 // Path is inside workspace, use relative form for consistent hashing
-                core.debug(`[normalizePathsForHash] Normalized absolute path "${p}" to relative "${relative}"`);
+                console.log(`[normalizePathsForHash] Normalized absolute path "${p}" to relative "${relative}"`);
                 return relative;
             }
             // Path is outside workspace, keep absolute (but this is rare)
-            core.debug(`[normalizePathsForHash] Path "${p}" is outside workspace, keeping absolute`);
+            console.log(`[normalizePathsForHash] Path "${p}" is outside workspace, keeping absolute`);
             return p;
         }
         // Already relative, use as-is
-        core.debug(`[normalizePathsForHash] Path "${p}" is already relative, using as-is`);
+        console.log(`[normalizePathsForHash] Path "${p}" is already relative, using as-is`);
         return p;
     });
-    core.debug(`[normalizePathsForHash] Normalized paths: ${JSON.stringify(normalized)}`);
+    console.log(`[normalizePathsForHash] Normalized paths: ${JSON.stringify(normalized)}`);
     return normalized;
 }
 function getCacheVersion(paths, compressionMethod, enableCrossOsArchive = false) {
@@ -100588,8 +100588,8 @@ function getCacheVersion(paths, compressionMethod, enableCrossOsArchive = false)
         .createHash("sha256")
         .update(hashInput)
         .digest("hex");
-    core.debug(`[getCacheVersion] Hash input: ${hashInput}`);
-    core.debug(`[getCacheVersion] Computed hash: ${hash}`);
+    console.log(`[getCacheVersion] Hash input: ${hashInput}`);
+    console.log(`[getCacheVersion] Computed hash: ${hash}`);
     return hash;
 }
 exports.getCacheVersion = getCacheVersion;
