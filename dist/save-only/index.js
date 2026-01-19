@@ -100506,6 +100506,7 @@ const client_s3_1 = __nccwpck_require__(3711);
 const { getSignedUrl } = __nccwpck_require__(8505);
 const fs_1 = __nccwpck_require__(9896);
 const crypto = __importStar(__nccwpck_require__(6982));
+const path = __importStar(__nccwpck_require__(6928));
 const core = __importStar(__nccwpck_require__(7484));
 const utils = __importStar(__nccwpck_require__(8299));
 const lib_storage_1 = __nccwpck_require__(2358);
@@ -100531,9 +100532,40 @@ const uploadPartSize = Number(process.env.UPLOAD_PART_SIZE || "32") * 1024 * 102
 const downloadQueueSize = Number(process.env.DOWNLOAD_QUEUE_SIZE || "8");
 const downloadPartSize = Number(process.env.DOWNLOAD_PART_SIZE || "16") * 1024 * 1024;
 const s3Client = new client_s3_1.S3Client({ region, forcePathStyle, endpoint });
+/**
+ * Normalizes paths to workspace-relative for consistent hashing across container and host environments.
+ * This ensures that the same relative path (e.g., "apps/app-employee/dist/**") hashes to the same value
+ * regardless of whether GITHUB_WORKSPACE is /__w/dashboard/dashboard (container) or
+ * /home/runner/_work/dashboard/dashboard (host).
+ */
+function normalizePathsForHash(paths) {
+    const workspace = process.env.GITHUB_WORKSPACE || "";
+    if (!workspace) {
+        // If GITHUB_WORKSPACE is not set, return paths as-is
+        return paths;
+    }
+    return paths.map(p => {
+        // If absolute, make it relative to workspace
+        if (path.isAbsolute(p)) {
+            // Check if path is inside workspace
+            const relative = path.relative(workspace, p);
+            // If relative path doesn't start with '..' and is not absolute, it's inside workspace
+            if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
+                // Path is inside workspace, use relative form for consistent hashing
+                return relative;
+            }
+            // Path is outside workspace, keep absolute (but this is rare)
+            return p;
+        }
+        // Already relative, use as-is
+        return p;
+    });
+}
 function getCacheVersion(paths, compressionMethod, enableCrossOsArchive = false) {
+    // Normalize paths to workspace-relative for consistent hashing across container/host
+    const normalizedPaths = normalizePathsForHash(paths);
     // don't pass changes upstream
-    const components = paths.slice();
+    const components = normalizedPaths.slice();
     // Add compression method to cache version to restore
     // compressed cache as per compression method
     if (compressionMethod) {

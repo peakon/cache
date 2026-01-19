@@ -6,6 +6,7 @@ import {
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 import { createReadStream } from "fs";
 import * as crypto from "crypto";
+import * as path from "path";
 import {
     DownloadOptions,
     getDownloadOptions
@@ -53,13 +54,48 @@ const downloadPartSize =
 
 const s3Client = new S3Client({ region, forcePathStyle, endpoint });
 
+/**
+ * Normalizes paths to workspace-relative for consistent hashing across container and host environments.
+ * This ensures that the same relative path (e.g., "apps/app-employee/dist/**") hashes to the same value
+ * regardless of whether GITHUB_WORKSPACE is /__w/dashboard/dashboard (container) or
+ * /home/runner/_work/dashboard/dashboard (host).
+ */
+function normalizePathsForHash(paths: string[]): string[] {
+    const workspace = process.env.GITHUB_WORKSPACE || "";
+    
+    if (!workspace) {
+        // If GITHUB_WORKSPACE is not set, return paths as-is
+        return paths;
+    }
+    
+    return paths.map(p => {
+        // If absolute, make it relative to workspace
+        if (path.isAbsolute(p)) {
+            // Check if path is inside workspace
+            const relative = path.relative(workspace, p);
+            // If relative path doesn't start with '..' and is not absolute, it's inside workspace
+            if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
+                // Path is inside workspace, use relative form for consistent hashing
+                return relative;
+            }
+            // Path is outside workspace, keep absolute (but this is rare)
+            return p;
+        }
+        // Already relative, use as-is
+        return p;
+    });
+}
+
 export function getCacheVersion(
     paths: string[],
     compressionMethod?: CompressionMethod,
     enableCrossOsArchive = false
 ): string {
+    // Normalize paths to workspace-relative for consistent hashing across container/host
+    const normalizedPaths = normalizePathsForHash(paths);
+    
     // don't pass changes upstream
-    const components = paths.slice();
+    const components = normalizedPaths.slice();
 
     // Add compression method to cache version to restore
     // compressed cache as per compression method
