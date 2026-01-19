@@ -56,19 +56,21 @@ const s3Client = new S3Client({ region, forcePathStyle, endpoint });
 
 /**
  * Normalizes paths to workspace-relative for consistent hashing across container and host environments.
- * This ensures that the same relative path (e.g., "apps/app-employee/dist/**") hashes to the same value
- * regardless of whether GITHUB_WORKSPACE is /__w/dashboard/dashboard (container) or
- * /home/runner/_work/dashboard/dashboard (host).
+ * This ensures that the same relative path hashes to the same value regardless of whether
+ * GITHUB_WORKSPACE resolves to different absolute paths in different execution contexts.
  */
 function normalizePathsForHash(paths: string[]): string[] {
     const workspace = process.env.GITHUB_WORKSPACE || "";
     
     if (!workspace) {
-        // If GITHUB_WORKSPACE is not set, return paths as-is
+        core.debug(`[normalizePathsForHash] GITHUB_WORKSPACE not set, returning paths as-is`);
         return paths;
     }
     
-    return paths.map(p => {
+    core.debug(`[normalizePathsForHash] GITHUB_WORKSPACE: ${workspace}`);
+    core.debug(`[normalizePathsForHash] Input paths: ${JSON.stringify(paths)}`);
+    
+    const normalized = paths.map(p => {
         // If absolute, make it relative to workspace
         if (path.isAbsolute(p)) {
             // Check if path is inside workspace
@@ -76,14 +78,20 @@ function normalizePathsForHash(paths: string[]): string[] {
             // If relative path doesn't start with '..' and is not absolute, it's inside workspace
             if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
                 // Path is inside workspace, use relative form for consistent hashing
+                core.debug(`[normalizePathsForHash] Normalized absolute path "${p}" to relative "${relative}"`);
                 return relative;
             }
             // Path is outside workspace, keep absolute (but this is rare)
+            core.debug(`[normalizePathsForHash] Path "${p}" is outside workspace, keeping absolute`);
             return p;
         }
         // Already relative, use as-is
+        core.debug(`[normalizePathsForHash] Path "${p}" is already relative, using as-is`);
         return p;
     });
+    
+    core.debug(`[normalizePathsForHash] Normalized paths: ${JSON.stringify(normalized)}`);
+    return normalized;
 }
 
 export function getCacheVersion(
@@ -111,10 +119,16 @@ export function getCacheVersion(
     // Add salt to cache version to support breaking changes in cache entry
     components.push(versionSalt);
 
-    return crypto
+    const hashInput = components.join("|");
+    const hash = crypto
         .createHash("sha256")
-        .update(components.join("|"))
+        .update(hashInput)
         .digest("hex");
+    
+    core.debug(`[getCacheVersion] Hash input: ${hashInput}`);
+    core.debug(`[getCacheVersion] Computed hash: ${hash}`);
+    
+    return hash;
 }
 
 function getS3Prefix(
